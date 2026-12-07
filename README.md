@@ -2,6 +2,7 @@
   <img src="extension/assets/icon.svg" alt="SayOnX Logo" width="84" height="84" />
   <h1>SayOnX</h1>
   <p><strong>Write in Chinese on X, stream idiomatic English in place, and restore anytime.</strong></p>
+  <p><a href="README_EN.md">English</a> | 中文</p>
   <p>在桌面端 X（Twitter）发帖与回复框内直接用中文写草稿，一键转为地道英文，不满意随时无损还原。</p>
   <p>
     <a href="https://sayonx.captainxq.me/"><strong>在线交互演示</strong></a> ·
