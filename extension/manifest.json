@@ -21,10 +21,9 @@
     "storage",
     "nativeMessaging"
   ],
-  "host_permissions": [
+  "optional_host_permissions": [
     "https://*/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "http://*/*"
   ],
   "background": {
     "service_worker": "background.js",

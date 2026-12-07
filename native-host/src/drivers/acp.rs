@@ -3,7 +3,7 @@ use crate::drivers::rpc::RpcTransport;
 use crate::protocol::{CliKind, ModelInfo};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ pub struct AcpSession {
     kind: CliKind,
     rpc: Arc<RpcTransport>,
     prewarmed: tokio::sync::Mutex<Option<PrewarmedAcpSession>>,
+    sandbox_dir: PathBuf,
 }
 
 fn ensure_agy_agent_config(sandbox_dir: &Path) {
@@ -46,7 +47,7 @@ You are a plain-text Chinese-to-English translator. Never invoke tools.
 
 impl AcpSession {
     pub async fn start(kind: CliKind, bin_path: &Path) -> Result<Self> {
-        let sandbox = discovery::sandbox_work_dir();
+        let sandbox = discovery::create_sandbox_work_dir()?;
         let mut cmd = match kind {
             CliKind::Antigravity => {
                 ensure_agy_agent_config(&sandbox);
@@ -61,12 +62,13 @@ impl AcpSession {
                         "--disable-telemetry",
                         "--sandbox",
                     ],
+                    &sandbox,
                 );
                 c.env("AGY_CLI_DISABLE_AUTO_UPDATE", "1");
                 c
             }
             CliKind::Opencode => {
-                let mut c = discovery::build_isolated_command(bin_path, &["acp"]);
+                let mut c = discovery::build_isolated_command(bin_path, &["acp"], &sandbox);
                 c.env("OPENCODE_CONFIG_CONTENT", r#"{"permission":{"*":"deny"}}"#)
                     .env("OPENCODE_DISABLE_CLAUDE_CODE", "1");
                 c
@@ -75,7 +77,13 @@ impl AcpSession {
         };
 
         let _ = &mut cmd;
-        let rpc = RpcTransport::spawn(cmd, true, kind.id())?;
+        let rpc = match RpcTransport::spawn(cmd, true, kind.id()) {
+            Ok(rpc) => rpc,
+            Err(err) => {
+                discovery::remove_sandbox_work_dir(&sandbox);
+                return Err(friendly_acp_error(kind, err));
+            }
+        };
 
         // Omit fs and terminal from clientCapabilities so ACP agents treat them as unsupported.
         rpc.call(
@@ -97,6 +105,7 @@ impl AcpSession {
             kind,
             rpc,
             prewarmed: tokio::sync::Mutex::new(None),
+            sandbox_dir: sandbox,
         })
     }
 
@@ -156,7 +165,7 @@ impl AcpSession {
     }
 
     async fn new_session(&self) -> Result<(String, Value)> {
-        let cwd = discovery::sandbox_work_dir().to_string_lossy().to_string();
+        let cwd = self.sandbox_dir.to_string_lossy().to_string();
         let res = self
             .rpc
             .call(
@@ -392,6 +401,7 @@ impl AcpSession {
 
     pub async fn shutdown(&self) {
         self.rpc.shutdown().await;
+        discovery::remove_sandbox_work_dir(&self.sandbox_dir);
     }
 }
 

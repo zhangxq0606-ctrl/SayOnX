@@ -1,6 +1,8 @@
 use crate::protocol::{CliKind, CliStatus};
+use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
@@ -131,10 +133,42 @@ pub fn find_cli_binary(kind: CliKind) -> Option<PathBuf> {
     None
 }
 
-pub fn sandbox_work_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join("sayonx-cli-sandbox");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+const SANDBOX_ROOT_PREFIX: &str = "sayonx-cli-sandbox-";
+
+fn unique_token() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id() as u128;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hasher.write_u128(nanos ^ (pid << 64) ^ (&nanos as *const u128 as u128));
+    format!("{nanos:x}{:016x}", hasher.finish())
+}
+
+/// Creates a fresh per-session sandbox directory under the system temp dir.
+/// Each `DriverSession` gets its own empty directory, so state left behind by a
+/// previous CLI run (or pre-seeded by other software) is never visible to the next.
+pub fn create_sandbox_work_dir() -> Result<PathBuf> {
+    for _ in 0..8 {
+        let dir = std::env::temp_dir().join(format!("{SANDBOX_ROOT_PREFIX}{}", unique_token()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Err(anyhow!("无法创建一次性 CLI 沙箱目录（重试 8 次均冲突）"))
+}
+
+/// Removes a per-session sandbox directory. Failures never block shutdown; they are
+/// reported on stderr so orphaned temp dirs stay observable.
+pub fn remove_sandbox_work_dir(dir: &Path) {
+    if let Err(err) = std::fs::remove_dir_all(dir) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("[sayonx-host] failed to remove sandbox dir {}: {err}", dir.display());
+        }
+    }
 }
 
 pub fn detect_system_proxy() -> Option<String> {
@@ -258,7 +292,7 @@ fn detect_macos_scutil_proxy() -> Option<String> {
 }
 
 /// Prepares an isolated tokio Command that never inherits stdout/stderr and hides any console window.
-pub fn build_isolated_command(path: &Path, args: &[&str]) -> Command {
+pub fn build_isolated_command(path: &Path, args: &[&str], work_dir: &Path) -> Command {
     let is_win_script = cfg!(windows)
         && path
             .extension()
@@ -273,7 +307,7 @@ pub fn build_isolated_command(path: &Path, args: &[&str]) -> Command {
     };
 
     cmd.args(args)
-        .current_dir(sandbox_work_dir())
+        .current_dir(work_dir)
         .env("PATH", build_child_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -333,12 +367,20 @@ pub async fn kill_process_tree(child: &mut Child) {
 }
 
 async fn run_short_capture(path: &Path, args: &[&str]) -> Option<(bool, String)> {
-    let mut cmd = build_isolated_command(path, args);
+    let sandbox = match create_sandbox_work_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("[sayonx-host] sandbox dir unavailable for probe: {err}");
+            return None;
+        }
+    };
+    let mut cmd = build_isolated_command(path, args, &sandbox);
     cmd.stdin(Stdio::null());
     let output = tokio::time::timeout(Duration::from_secs(6), cmd.output())
         .await
         .ok()?
         .ok()?;
+    remove_sandbox_work_dir(&sandbox);
     let mut combined = String::from_utf8_lossy(&output.stdout).to_string();
     if combined.trim().is_empty() {
         combined = String::from_utf8_lossy(&output.stderr).to_string();

@@ -88,7 +88,7 @@ bash native-host/scripts/install-mac.sh
 
 ## 3. 本机 CLI 前置登录
 
-在使用「本机 CLI 额度」前，需至少对下列任一款工具在终端完成一次登录（OpenCode 若已在 `opencode.jsonc` 配置好 provider，则无需额外登录）：
+在用「本机 CLI 额度」前，需至少对下列任一款工具在终端完成一次登录（OpenCode 若已在 `opencode.jsonc` 配置好 provider，则无需额外登录）：
 
 - **Codex**：`codex login`（验证：`codex login status` 显示 `Logged in`）
 - **Antigravity (`agy`)**：终端运行 `agy`，按提示完成 Google 登录验证
@@ -111,6 +111,10 @@ bash native-host/scripts/install-mac.sh
   - 这是 Antigravity 服务端的地区限制，不是宿主故障；换用 `Codex` / `OpenCode`，或在可用的网络与账号地区下重试。
 - **OpenCode 显示「需登录」，但实际能正常转换**
   - 修复后已能识别 `opencode.jsonc` 自带的 provider；若仍提示，先在终端执行 `opencode models` 确认能列出模型，再回扩展点「重检」。
+- **API 模式提示「接口权限未授予」或保存时弹出授权提示**
+  - 这是预期的权限流程：扩展不再默认拥有访问所有网站的能力，只在你保存 API 设置时按接口域名申请授权。点弹窗里的「允许」即可；若拒绝了，重新点一次「保存设置」或「测试连接」会再次弹出。也可在 `chrome://extensions` → SayOnX → 「网站访问权限」中手动管理。
+- **一键安装脚本报「SHA-256 校验失败」或「无法获取校验清单」**
+  - 安装脚本只信任官网（`sayonx.captainxq.me`）与 `github.com` 两个官方通道，下载后强制比对 `SHA256SUMS.txt`，不匹配即中止，不会从第三方镜像自动下载。校验失败请直接重新下载；若确需手动指定安装包或地址，用环境变量 `SAYONX_INSTALL_ZIP`（本地 zip 路径）或 `SAYONX_INSTALL_URL`（下载地址）传入，脚本仍会先校验哈希再安装。
 - **Antigravity 一直显示「待调用验证」**
   - `agy` 没有非交互式登录状态查询，属正常现象；成功转换过一次后会自动转为「已就绪」。
 - **Codex 提示「模型不被该账号支持」**

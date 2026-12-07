@@ -3,7 +3,7 @@ use crate::drivers::rpc::RpcTransport;
 use crate::protocol::ModelInfo;
 use anyhow::{Result, anyhow};
 use serde_json::json;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 pub struct CodexSession {
     rpc: Arc<RpcTransport>,
     default_model: tokio::sync::Mutex<Option<String>>,
+    sandbox_dir: PathBuf,
 }
 
 impl CodexSession {
     pub async fn start(bin_path: &Path) -> Result<Self> {
+        let sandbox_dir = discovery::create_sandbox_work_dir()?;
         let cmd = discovery::build_isolated_command(
             bin_path,
             &[
@@ -27,9 +29,16 @@ impl CodexSession {
                 "-c",
                 "project_doc_max_bytes=0",
             ],
+            &sandbox_dir,
         );
         // Codex app-server omits `"jsonrpc":"2.0"` on the wire per official protocol docs.
-        let rpc = RpcTransport::spawn(cmd, false, "codex")?;
+        let rpc = match RpcTransport::spawn(cmd, false, "codex") {
+            Ok(rpc) => rpc,
+            Err(err) => {
+                discovery::remove_sandbox_work_dir(&sandbox_dir);
+                return Err(err);
+            }
+        };
 
         rpc.call(
             "initialize",
@@ -52,6 +61,7 @@ impl CodexSession {
         Ok(Self {
             rpc,
             default_model: tokio::sync::Mutex::new(None),
+            sandbox_dir,
         })
     }
 
@@ -128,7 +138,7 @@ impl CodexSession {
         self.rpc.drain_events().await;
 
         let effective_model = self.resolve_model(model).await;
-        let cwd = discovery::sandbox_work_dir().to_string_lossy().to_string();
+        let cwd = self.sandbox_dir.to_string_lossy().to_string();
         let mut thread_params = json!({
             "cwd": cwd,
             "sandbox": "read-only",
@@ -278,6 +288,7 @@ impl CodexSession {
 
     pub async fn shutdown(&self) {
         self.rpc.shutdown().await;
+        discovery::remove_sandbox_work_dir(&self.sandbox_dir);
     }
 }
 

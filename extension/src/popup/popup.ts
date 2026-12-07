@@ -1,3 +1,4 @@
+import { originPatternForBaseUrl } from '../shared/storage';
 import type {
   BackendMode,
   CliStatus,
@@ -101,6 +102,30 @@ function updateToggleDescs(): void {
   fallbackDesc.textContent = hasKey ? '· 已配 Key' : '· 需配 Key';
 }
 
+/**
+ * Ensures the extension holds host permission for the configured API endpoint origin.
+ * Called from user gestures (save / test buttons); failure never throws — it surfaces
+ * a banner message and returns false so callers can abort the API-mode action.
+ */
+async function ensureApiHostPermission(baseUrl: string): Promise<boolean> {
+  const origin = originPatternForBaseUrl(baseUrl);
+  if (!origin) {
+    setBanner('接口地址格式无效，无法申请访问权限', 'error');
+    return false;
+  }
+  try {
+    const granted = await chrome.permissions.request({ origins: [origin] });
+    if (granted) {
+      return true;
+    }
+  } catch {
+    // request() rejects when not triggered by a user gesture or pattern unsupported;
+    // fall through to the generic message below.
+  }
+  setBanner(`未授权访问 ${origin}，API 模式无法请求该接口。可在浏览器扩展详情页「网站访问权限」中手动放开，或改用 https://api.deepseek.com 等预设地址`, 'error');
+  return false;
+}
+
 function updatePremiumUi(next: boolean): void {
   isPremium = next;
   limit280Btn.setAttribute('aria-checked', String(!isPremium));
@@ -187,7 +212,7 @@ function renderCliOptions(): void {
       nativeModelInput.value = '';
       nativeModelList.replaceChildren();
       renderCliOptions();
-      void savePatch({ nativeProvider: selectedCli, nativeModel: '' }, false);
+      void savePatchUnchecked({ nativeProvider: selectedCli, nativeModel: '' });
     });
 
     cliStatusList.appendChild(btn);
@@ -200,6 +225,13 @@ async function savePatch(patch: Partial<Settings>, announce = true): Promise<Set
     setBanner('SAVED // 设置已保存', 'ok');
   }
   return saved;
+}
+
+/**
+ * Saves a settings patch that does not affect API connectivity (mode / CLI / toggles).
+ */
+function savePatchUnchecked(patch: Partial<Settings>): Promise<Settings> {
+  return sendPopupMessage<Settings>({ type: 'save_settings', patch });
 }
 
 function updateModeUi(mode: BackendMode): void {
@@ -283,13 +315,13 @@ async function runCliDetection(forceRefresh = false): Promise<void> {
 
 modeNativeBtn.addEventListener('click', () => {
   updateModeUi('native');
-  void savePatch({ mode: 'native' }, false);
+  void savePatchUnchecked({ mode: 'native' });
 });
 
 modeApiBtn.addEventListener('click', () => {
   updateModeUi('api');
   setBanner(null);
-  void savePatch({ mode: 'api' }, false);
+  void savePatchUnchecked({ mode: 'api' });
 });
 
 detectCliBtn.addEventListener('click', () => void runCliDetection(true));
@@ -338,12 +370,11 @@ apiKeyInput.addEventListener('input', updateToggleDescs);
 for (const el of [fallbackApiInput, shortcutInput]) {
   el.addEventListener('change', () => {
     updateToggleDescs();
-    void savePatch(
+    void savePatchUnchecked(
       {
         fallbackToApi: fallbackApiInput.checked,
         shortcutEnabled: shortcutInput.checked,
       },
-      false,
     );
   });
 }
@@ -355,14 +386,18 @@ for (const btn of [limit280Btn, limitUnlimitedBtn]) {
       return;
     }
     updatePremiumUi(next);
-    void savePatch({ isPremium }, false);
+    void savePatchUnchecked({ isPremium });
   });
 }
 
 saveBtn.addEventListener('click', async () => {
   saveBtn.disabled = true;
   try {
-    const saved = await savePatch(collectDraftSettings(), true);
+    const draft = collectDraftSettings();
+    if (draft.mode === 'api' && !(await ensureApiHostPermission(draft.apiBaseUrl))) {
+      return;
+    }
+    const saved = await savePatch(draft, true);
     const nativeChanged =
       saved.nativeProvider !== lastWarmedProvider || saved.nativeModel !== lastWarmedModel;
     if (saved.mode === 'native' && nativeChanged) {
@@ -385,6 +420,9 @@ testBtn.addEventListener('click', async () => {
   testBtn.disabled = true;
   const draft = collectDraftSettings();
   try {
+    if (draft.mode === 'api' && !(await ensureApiHostPermission(draft.apiBaseUrl))) {
+      return;
+    }
     if (draft.mode === 'native') {
       testBtn.textContent = '预热中...';
       setBanner(`正在预热 ${cliDisplayName(draft.nativeProvider)}...`, 'info');
@@ -396,7 +434,7 @@ testBtn.addEventListener('click', async () => {
       if (!res.ok) {
         throw new Error(`${cliDisplayName(draft.nativeProvider)} 预热失败，请确认本机已安装并登录`);
       }
-      await savePatch(draft, false);
+      await savePatchUnchecked(draft);
       setBanner(`OK // ${cliDisplayName(draft.nativeProvider)} 已预热并保存`, 'ok');
       return;
     }
@@ -407,7 +445,7 @@ testBtn.addEventListener('click', async () => {
       type: 'test_api',
       settings: draft,
     });
-    await savePatch(draft, false);
+    await savePatchUnchecked(draft);
     setBanner(`OK // ${res.model} · ${res.latencyMs}ms（已保存）`, 'ok');
   } catch (err) {
     setBanner(formatActionableError(err instanceof Error ? err.message : String(err)), 'error');

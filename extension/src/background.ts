@@ -5,13 +5,37 @@ import {
   warmNativeCli,
 } from './providers/native';
 import { streamOpenAiTranslation, testOpenAiConnection } from './providers/openai';
-import { loadSettings, saveSettings } from './shared/storage';
+import { loadSettings, originPatternForBaseUrl, saveSettings } from './shared/storage';
 import type { PopupRequest, PopupResponse, TranslatePortEvent, TranslatePortRequest } from './shared/types';
 
 function providerDisplayName(provider: string): string {
   if (provider === 'codex') return 'Codex';
   if (provider === 'antigravity') return 'Antigravity';
   return 'OpenCode';
+}
+
+/**
+ * Settings requests are only answered for extension-owned pages (popup / options).
+ * Content scripts must not receive the stored API key.
+ */
+function isOwnExtensionPage(sender: chrome.runtime.MessageSender): boolean {
+  return sender.id === chrome.runtime.id && !sender.url?.startsWith('https://');
+}
+
+/**
+ * Pre-flight check that the extension may fetch from the configured API origin
+ * (granted at popup save time via chrome.permissions.request).
+ */
+async function hasApiHostPermission(baseUrl: string): Promise<boolean> {
+  const origin = originPatternForBaseUrl(baseUrl);
+  if (!origin) {
+    return false;
+  }
+  try {
+    return await chrome.permissions.contains({ origins: [origin] });
+  } catch {
+    return false;
+  }
 }
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -103,6 +127,9 @@ chrome.runtime.onConnect.addListener((port) => {
           if (!canFallback) {
             throw nativeErr;
           }
+          if (!(await hasApiHostPermission(settings.apiBaseUrl))) {
+            throw new Error('API 兜底所需接口权限未授予：请在扩展弹窗里重新保存一次 API 设置并允许访问接口域名');
+          }
           finalText = await streamOpenAiTranslation({
             settings,
             text: msg.text,
@@ -117,6 +144,9 @@ chrome.runtime.onConnect.addListener((port) => {
           notice = `${providerDisplayName(settings.nativeProvider)} 暂不可用，本次已自动切用 API Key 转换`;
         }
       } else {
+        if (!(await hasApiHostPermission(settings.apiBaseUrl))) {
+          throw new Error('API 接口权限未授予：请点击扩展图标，重新「保存设置」并在弹窗中允许访问接口域名');
+        }
         finalText = await streamOpenAiTranslation({
           settings,
           text: msg.text,
@@ -145,8 +175,12 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((req: PopupRequest, _sender, sendResponse: (res: PopupResponse) => void) => {
+chrome.runtime.onMessage.addListener((req: PopupRequest, sender, sendResponse: (res: PopupResponse) => void) => {
   (async () => {
+    if (!isOwnExtensionPage(sender)) {
+      sendResponse({ ok: false, error: '设置访问被拒绝：仅扩展自身页面可读取配置' });
+      return;
+    }
     if (req.type === 'get_settings') {
       const data = await loadSettings();
       sendResponse({ ok: true, data });

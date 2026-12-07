@@ -30,6 +30,8 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 
 /**
  * Normalizes an OpenAI-compatible base URL into the exact `/chat/completions` endpoint.
+ * Plain `http://` is rejected (API Key would travel unencrypted) except loopback
+ * gateways, where traffic never leaves the machine.
  */
 export function resolveChatCompletionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
@@ -45,6 +47,10 @@ export function resolveChatCompletionsUrl(baseUrl: string): string {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('API 接口地址只支持 http:// 或 https://');
   }
+  const isLoopback = ['127.0.0.1', '[::1]', 'localhost'].includes(parsed.hostname.toLowerCase());
+  if (parsed.protocol === 'http:' && !isLoopback) {
+    throw new Error('API 接口地址请使用 https://（明文 http 会导致 API Key 被窃听）；本机网关可用 http://127.0.0.1 或 http://localhost');
+  }
   if (trimmed.endsWith('/chat/completions')) {
     return trimmed;
   }
@@ -52,4 +58,25 @@ export function resolveChatCompletionsUrl(baseUrl: string): string {
     return `${trimmed}/chat/completions`;
   }
   return `${trimmed}/v1/chat/completions`;
+}
+
+/**
+ * Origin pattern (`https://api.example.com/*`) covering a chat-completions base URL,
+ * used for runtime host-permission requests.
+ */
+export function originPatternForBaseUrl(baseUrl: string): string | null {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return null;
+  }
+  return `${parsed.protocol}//${parsed.host}/*`;
 }

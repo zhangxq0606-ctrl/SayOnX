@@ -55,16 +55,16 @@
 ## 模块职责
 
 - **扩展侧（`extension/`，TypeScript + Vite/esbuild 构建）**
-  - `manifest.json`：声明 MV3 权限（`storage`、`nativeMessaging`）、固定公钥 `"key"`、双世界脚本注入及 API 域名 `host_permissions`。
+  - `manifest.json`：声明 MV3 权限（`storage`、`nativeMessaging` 与 `optional_host_permissions`）、固定公钥 `"key"`、双世界脚本注入；API 接口域名由用户在弹窗保存设置时通过 `chrome.permissions.request` 动态授权，扩展不持有全站 `host_permissions`。
   - `src/bridge.ts`（MAIN world）：原生 `<textarea>` 原型 setter + `InputEvent` 驱动（优先）与 Draft.js `editorState`/`ContentState` 备份还原（兼容）。
   - `src/content.ts` & `src/content.css`：幂等扫描发帖/回复/引用/Thread 容器、回复弹窗原帖只读语境提取（剥离 `草稿`/`翻译自` 等 UI 杂音）、防竞态检查与发送前校验。
   - `src/background.ts` & `src/providers/`：统一流式翻译调度（支持 `mode === 'native'` 失败时自动回退至已配置 API Key 并透传提示）、OpenAI 兼容 SSE、`connectNative` 长连接与精炼提示词；`shared/verified.ts` 记录真实出字成功过的 CLI，用于补齐「待调用验证」状态。
   - `src/popup/`（Popup 设置页）：3 行点选 CLI 状态列表、一体化模型 `<datalist>` 组合框、顶部语义报错/状态条与即时保存偏好开关（CLI 兜底 / 蓝标 280 字 / `Alt+T`）。
 - **本机宿主侧（`native-host/`，Rust MIT 净室实现）**
   - `src/framing.rs`：专用 `std::thread` 阻塞读 `stdin`（区分干净 EOF 与半帧）及专用写线程独占 `stdout`（强制校验 `< 1 MB`）。
-  - `src/pool.rs`：轻量进程池与会话预热、取消与超时管理、收到 `stdin` EOF 后 2 秒内清理子进程树（Windows `taskkill /T /F`；macOS/Linux 独立进程组 + `kill -KILL` 整组 + `pkill -P` 兜底）。
+  - `src/pool.rs`：轻量进程池与会话预热、取消与超时管理、收到 `stdin` EOF 后 2 秒内清理子进程树（Windows `taskkill /T /F`；macOS/Linux 独立进程组 + `kill -KILL` 整组 + `pkill -P` 兜底）；每个 CLI 会话在 `%TEMP%` 下拥有一次性独立沙箱目录（`create_sandbox_work_dir`），会话关闭时整目录删除。
   - `src/drivers/{mod,codex,acp}.rs`：
-    - `codex`：`codex app-server --stdio`（JSONL 无 `"jsonrpc"` 头、`sandbox: "read-only"`、`approvalPolicy: "never"`、`ephemeral: true`）；未显式指定模型时先查 `model/list` 选当前账号可见的默认模型，避免继承 `~/.codex/config.toml` 中不可用的模型。
+    - `codex`：`codex app-server --stdio`（JSONL 无 `"jsonrpc"` 头、`sandbox: "read-only"`、`approvalPolicy: "never"`、`ephemeral: true`）；未显式指定模型时先查 `model/list` 选当前账号可见的默认模型，避免继承 `~/.codex/config.toml` 中不可用的模型。注意：Codex 沙箱任何模式（`read-only`/`workspace-write`）都不限制「读」的范围，模型可读取用户主目录下文件（官方文档确认无更窄读作用域），X 页面文本经提示词注入诱导读盘属残余风险，建议敏感环境优先 ACP/API 通道。
     - `acp`：`agy acp` 与 `opencode acp`（标准 JSON-RPC 2.0、`clientCapabilities: {}` 禁用 `fs`/`terminal`、拒绝 `session/request_permission`、`session/set_config_option` 选模型）。
   - `scripts/install-win.ps1`：写入无 BOM Native Host 清单与 Chrome/Edge `HKCU` UTF-16 注册表项。
   - `scripts/install-mac.sh`：为二进制补可执行位并解除 Gatekeeper 隔离属性，写入 Chrome 与 Edge 的 `~/Library/Application Support/*/NativeMessagingHosts/com.sayonx.host.json`。
@@ -77,7 +77,7 @@
   - 扩展 → 宿主：`ping`、`detect`、`models`（`provider`）、`warm`（`provider`, `model?`）、`translate`（`requestId`, `provider`, `model?`, `system`, `prompt`）、`cancel`（`requestId`）。
   - 宿主 → 扩展：`pong`、`detect_result`（`clis[]`）、`models_result`（`provider`, `models[]`）、`warm_result`（`provider`, `ok`）、`delta`（`requestId`, `chunk`）、`done`（`requestId`, `text`）、`error`（`requestId`, `message`）。
 - **MAIN world 桥接事件契约**：`xtr:write`（`{ rid, backupKey, mode: 'backup' | 'stream' | 'commit' | 'restore', text, backupIfMissing? }`）、`xtr:clear-backup`（`{ backupKey }`）与 `xtr:ack`（`{ rid, ok, usedFallback?, err? }`）。
-- **本地凭据边界**：API Key 仅存于 `chrome.storage.local`；Native Host 清单写入位置为 Windows 的 `HKCU` 注册表项、macOS 的 `~/Library/Application Support/{Google.Chrome,Microsoft Edge}/NativeMessagingHosts/com.sayonx.host.json`，两者的 `allowed_origins` 均仅允许固定扩展 ID `chrome-extension://icphdjpgoejfabfckjnlcphgopogfpgo/`。
+- **本地凭据边界**：API Key 仅存于 `chrome.storage.local`，仅扩展自身页面（popup）可经 `runtime.onMessage` 读取（content script 请求会被拒绝）；Native Host 清单写入位置为 Windows 的 `HKCU` 注册表项、macOS 的 `~/Library/Application Support/{Google.Chrome,Microsoft Edge}/NativeMessagingHosts/com.sayonx.host.json`，两者的 `allowed_origins` 均仅允许固定扩展 ID `chrome-extension://icphdjpgoejfabfckjnlcphgopogfpgo/`。API 直连仅允许 `https://`（本机网关放行 `http://127.0.0.1`/`localhost`），目标域名须用户在弹窗中动态授权。
 
 ## 有效技术决策
 
