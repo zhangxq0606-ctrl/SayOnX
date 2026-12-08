@@ -97,7 +97,7 @@ if [[ -z "$EXPECTED_HASH" ]]; then
   exit 1
 fi
 ACTUAL_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
-if [[ "${ACTUAL_HASH,,}" != "${EXPECTED_HASH,,}" ]]; then
+if [[ "$(printf %s "$ACTUAL_HASH" | tr A-Z a-z)" != "$(printf %s "$EXPECTED_HASH" | tr A-Z a-z)" ]]; then
   echo "Error: SHA-256 mismatch; the package may be tampered with or corrupted. Install aborted." >&2
   echo "  expected: $EXPECTED_HASH" >&2
   echo "  actual:   $ACTUAL_HASH" >&2
