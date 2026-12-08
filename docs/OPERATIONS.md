@@ -94,9 +94,21 @@ bash native-host/scripts/install-mac.sh
 - **Antigravity (`agy`)**：终端运行 `agy`，按提示完成 Google 登录验证
 - **OpenCode**：`opencode auth login`（验证：`opencode models` 能列出模型）
 
+## 4. 发版流程（Release Checklist）
+
+版本一致性由 [scripts/sync-version.mjs](../scripts/sync-version.mjs) 机械保证（CI 与 Release 工作流均强制 `--check`），不维护人工清单。发版按此序列执行：
+
+1. **升版**：`node scripts/sync-version.mjs <X.Y.Z>`——一键同步全部 12 处版本位（扩展 manifest / package.json / package-lock.json / popup 徽标、Cargo.toml、官网 index.html（含静态资源哈希）/ app.js / install.sh / install.ps1、README 双语）并自动校验。
+2. **验证**：`cd extension && npm run typecheck && npm run test`；`cd native-host && cargo test`；打正式 tag 前加跑 `node scripts/sync-version.mjs --check --tag vX.Y.Z`。
+3. **打包**：Windows `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-win.ps1`（macOS `bash scripts/package-mac.sh`）。
+4. **提交**：commit 升版改动 → push `main` → push `vX.Y.Z` 标签，GitHub Actions 自动构建双平台发行包并发布 Release（脚本会校验 tag 与 `package.json` 版本一致，不一致即失败）。
+5. **线上核验**：Release 发布后抽查 `https://sayonx.captainxq.me/install.ps1` 与 `/install.sh` 内默认版本号、`/dl/vX.Y.Z/SHA256SUMS.txt` 可访问。
+
+> macOS 自带 bash 为 3.2：官网 install.sh 等分发脚本禁用 bash 4+ 语法（`${var,,}`、关联数组、`mapfile`），改完用实机或 `bash -n` + 真跑双重验证。
+
 ---
 
-## 4. 常见故障排障
+## 5. 常见故障排障
 
 - **扩展提示「未找到本机 CLI 宿主」**
   - Windows：确认已编译 `sayonx-host.exe` 并运行过 `install-win.bat`；检查注册表默认值指向的 `com.sayonx.host.json` 文件与其中 `path` 字段的 `.exe` 路径均存在。

@@ -48,6 +48,12 @@ async function syncAll(ver) {
   pkg.version = ver;
   await writeText('extension/package.json', `${JSON.stringify(pkg, null, 2)}\n`);
 
+  const lockPath = 'extension/package-lock.json';
+  const lock = JSON.parse(await readText(lockPath));
+  lock.version = ver;
+  if (lock.packages && lock.packages['']) lock.packages[''].version = ver;
+  await writeText(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+
   const popup = await readText('extension/src/popup/popup.html');
   await writeText(
     'extension/src/popup/popup.html',
@@ -60,6 +66,14 @@ async function syncAll(ver) {
     cargo.replace(/^version\s*=\s*"\d+\.\d+\.\d+"/m, `version = "${ver}"`),
   );
 
+  // app.js must be rewritten BEFORE hashing it into index.html, otherwise the
+  // hash embedded in index.html goes stale and checkAll fails on real bumps.
+  const webJs = await readText('website/app.js');
+  await writeText(
+    'website/app.js',
+    webJs.replace(/(version:\s*['"])v?\d+\.\d+\.\d+(['"])/, `$1v${ver}$2`),
+  );
+
   const cssHash = await shortHash('website/styles.css');
   const jsHash = await shortHash('website/app.js');
   const webHtml = await readText('website/index.html');
@@ -70,14 +84,11 @@ async function syncAll(ver) {
     .replace(/app\.js(?:\?(?:v=[\d.]+|h=[0-9a-f]+))?/g, `app.js?h=${jsHash}`);
   await writeText('website/index.html', nextHtml);
 
-  const webJs = await readText('website/app.js');
-  await writeText(
-    'website/app.js',
-    webJs.replace(/(version:\s*['"])v?\d+\.\d+\.\d+(['"])/, `$1v${ver}$2`),
-  );
-
   const readme = await readText('README.md');
   await writeText('README.md', readme.replace(/v\d+\.\d+\.\d+/g, `v${ver}`));
+
+  const readmeEn = await readText('README_EN.md');
+  await writeText('README_EN.md', readmeEn.replace(/v\d+\.\d+\.\d+/g, `v${ver}`));
 
   const installSh = await readText('website/install.sh');
   await writeText(
@@ -102,6 +113,7 @@ async function checkAll(expectedTag) {
   const webHtml = await readText('website/index.html');
   const webJs = await readText('website/app.js');
   const readme = await readText('README.md');
+  const readmeEn = await readText('README_EN.md');
   const installSh = await readText('website/install.sh');
   const installPs1 = await readText('website/install.ps1');
 
@@ -109,6 +121,10 @@ async function checkAll(expectedTag) {
   assertSemver(base, 'extension/package.json version');
 
   const checks = [];
+  const lock = JSON.parse(await readText('extension/package-lock.json'));
+  const lockVer = lock.version;
+  checks.push(['extension/package-lock.json', lockVer === base, lockVer]);
+
   checks.push(['extension/manifest.json', manifest.version === base, manifest.version]);
 
   const popupMatch = popup.match(/<span class="badge">v(\d+\.\d+\.\d+)<\/span>/);
@@ -133,6 +149,9 @@ async function checkAll(expectedTag) {
 
   const readmeMatch = readme.match(/v(\d+\.\d+\.\d+)/);
   checks.push(['README.md', readmeMatch?.[1] === base, readmeMatch?.[1]]);
+
+  const readmeEnMatch = readmeEn.match(/v(\d+\.\d+\.\d+)/);
+  checks.push(['README_EN.md', readmeEnMatch?.[1] === base, readmeEnMatch?.[1]]);
 
   const shMatch = installSh.match(/SAYONX_VERSION:-v(\d+\.\d+\.\d+)/);
   checks.push(['website/install.sh', shMatch?.[1] === base, shMatch?.[1]]);
