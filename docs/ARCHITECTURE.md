@@ -58,7 +58,8 @@
   - `manifest.json`：声明 MV3 权限（`storage`、`nativeMessaging` 与 `optional_host_permissions`）、固定公钥 `"key"`、双世界脚本注入；API 接口域名由用户在弹窗保存设置时通过 `chrome.permissions.request` 动态授权，扩展不持有全站 `host_permissions`。
   - `src/bridge.ts`（MAIN world）：原生 `<textarea>` 原型 setter + `InputEvent` 驱动（优先）与 Draft.js `editorState`/`ContentState` 备份还原（兼容）。
   - `src/content.ts` & `src/content.css`：幂等扫描发帖/回复/引用/Thread 容器、回复弹窗原帖只读语境提取（剥离 `草稿`/`翻译自` 等 UI 杂音）、防竞态检查与发送前校验。
-  - `src/background.ts` & `src/providers/`：统一流式翻译调度（支持 `mode === 'native'` 失败时自动回退至已配置 API Key 并透传提示）、OpenAI 兼容 SSE、`connectNative` 长连接与精炼提示词；`shared/verified.ts` 记录真实出字成功过的 CLI，用于补齐「待调用验证」状态。
+  - `src/shared/shadow.ts` & `src/dm-reader.ts`：X 新版私信（`x.com/i/chat`，端到端加密版）适配——DM 应用整体渲染在 `xchatEmbedRoute` 的 open shadow root 内，文档级选择器与 CSS 均穿不透；选择器集中定义于 `shadow.ts` 顶部（`dm-composer-form`/`dm-composer-textarea`/`dm-message-scroller`/`[data-dm-message-row]`/`[data-testid^="message-text-"]` 等，X 改版一处维护）；`dm-reader.ts` 向 shadow root 注入全套按钮/发稿条样式（`ensureShadowStyle`），composer 写回复沿用 bridge 原型 setter + `InputEvent` 协议（bridge 支持 shadow root 深度查找，`Alt+T`/`Alt+R` 穿透 `shadowRoot.activeElement`）；接收方向悬停对方消息（行 class `justify-start`=对方 / `justify-end`=己方）在气泡外自动避让 X 原生操作栏挂出「译」按钮，译文浮层挂 `document.body`，按消息 uuid 缓存去重，滚动/新消息行到达时自动收起，绝不注入发送行为。
+  - `src/background.ts` & `src/providers/`：统一流式翻译调度（支持 `mode === 'native'` 失败时自动回退至已配置 API Key 并透传提示）、OpenAI 兼容 SSE、`connectNative` 长连接与精炼提示词；`shared/verified.ts` 记录真实出字成功过的 CLI，用于补齐「待调用验证」状态；翻译请求携带场景标记 `scene`（`tweet`/`dm-compose`/`dm-read`），`shared/prompt.ts` 按场景选择系统提示词——`dm-compose` 放宽 280 字限制并保留闲聊语气，`dm-read` 译入中文。
   - `src/popup/`（Popup 设置页）：3 行点选 CLI 状态列表、一体化模型 `<datalist>` 组合框、顶部语义报错/状态条与即时保存偏好开关（CLI 兜底 / 蓝标 280 字 / `Alt+T`）。
 - **本机宿主侧（`native-host/`，Rust MIT 净室实现）**
   - `src/framing.rs`：专用 `std::thread` 阻塞读 `stdin`（区分干净 EOF 与半帧）及专用写线程独占 `stdout`（强制校验 `< 1 MB`）。

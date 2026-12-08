@@ -13,6 +13,15 @@ import {
   stripZeroWidthForWrite,
 } from '../src/shared/prompt';
 import { resolveChatCompletionsUrl } from '../src/shared/storage';
+import {
+  DM_MSG_TEXT_CLASS_PREFIX,
+  dmMessageTextOf,
+  dmRowCacheKey,
+  dmRowDirection,
+  isTranslatableIncoming,
+  shouldFetchTranslation,
+  type ElementLike,
+} from '../src/shared/shadow';
 import { applyVerifiedStatus } from '../src/shared/verified';
 
 describe('prompt helpers', () => {
@@ -48,6 +57,21 @@ describe('prompt helpers', () => {
     expect(polishSys).toContain("Polish the user's English");
     expect(polishSys).toContain('280 characters');
     expect(regenSys).toContain('fresh phrasing');
+  });
+
+  it('selects DM scene prompts: relaxed length for compose, Chinese output for read', () => {
+    const composeSys = buildSystemPrompt(false, false, false, 'dm-compose');
+    expect(composeSys).toContain('direct message');
+    expect(composeSys).toContain('not limited to 280 characters');
+    expect(composeSys).not.toContain('Stay within 280 characters');
+
+    const composePolish = buildSystemPrompt(false, true, false, 'dm-compose');
+    expect(composePolish).toContain("Polish the user's English direct message");
+
+    const readSys = buildSystemPrompt(false, false, false, 'dm-read');
+    expect(readSys).toContain('into natural, fluent Chinese');
+    expect(readSys).toContain('only translate it');
+    expect(readSys).not.toContain('280 characters');
   });
 
   it('includes previous version to avoid repeating when regenerating', () => {
@@ -160,5 +184,149 @@ describe('verified CLI status', () => {
     ];
     const out = applyVerifiedStatus(clis, { opencode: true, codex: true, antigravity: true });
     expect(out.map((c) => c.login)).toEqual(['needsLogin', 'ready', 'missing']);
+  });
+});
+
+// —— DM（X Chat Shadow DOM）纯逻辑 ——
+
+function fakeEl(opts: {
+  classes?: string[];
+  text?: string;
+  children?: ElementLike[];
+  attrs?: Record<string, string>;
+}): ElementLike {
+  const cls = opts.classes ?? [];
+  const { attrs = {} } = opts;
+  const children = opts.children ?? [];
+  const text = opts.text;
+  const querySelectorAllImpl = (selector: string): ElementLike[] => {
+    // 只支持本模块用到的选择器，测试够用
+    const matched = children.filter((c) => {
+      if (selector === '[data-testid^="message-text-"]') {
+        return (c.getAttribute('data-testid') ?? '').startsWith('message-text-');
+      }
+      if (selector === '[data-message-text]') {
+        return c.getAttribute('data-message-text') !== null;
+      }
+      if (selector === '[class*="message-text-"]') {
+        return (c.classList.value || '').includes('message-text-');
+      }
+      if (selector === '.rounded-chat-bubble') {
+        return (c.classList.value || '').split(/\s+/).includes('rounded-chat-bubble');
+      }
+      if (selector.startsWith('[data-testid^="message-overflow-button-"]')) {
+        return (c.getAttribute('data-testid') ?? '').startsWith('message-overflow-button-');
+      }
+      return false;
+    });
+    if (matched.length === 0) {
+      // 支持嵌套查找
+      return children.flatMap((c) => Array.from(c.querySelectorAll(selector)));
+    }
+    return matched;
+  };
+  return {
+    classList: {
+      contains: (t) => cls.includes(t),
+      value: cls.join(' '),
+    },
+    closest: () => null,
+    getAttribute: (name) => attrs[name] ?? null,
+    querySelector: (selector) => {
+      const all = querySelectorAllImpl(selector);
+      return all.length > 0 ? (all[0] as ElementLike) : null;
+    },
+    querySelectorAll: (selector) => querySelectorAllImpl(selector),
+    textContent: text ?? null,
+  };
+}
+
+describe('DM row direction (justify-start/end)', () => {
+  it('marks justify-end rows as mine and justify-start as theirs', () => {
+    expect(dmRowDirection(fakeEl({ classes: ['relative', 'flex', 'w-full', 'justify-end'] }))).toBe('mine');
+    expect(dmRowDirection(fakeEl({ classes: ['relative', 'flex', 'w-full', 'justify-start'] }))).toBe('theirs');
+  });
+
+  it('falls back to computed justifyContent when classes are missing', () => {
+    const row = fakeEl({ classes: ['relative', 'flex'] });
+    expect(dmRowDirection(row, () => 'flex-end')).toBe('mine');
+    expect(dmRowDirection(row, () => 'flex-start')).toBe('theirs');
+    expect(dmRowDirection(row, () => 'center')).toBeNull();
+  });
+
+  it('returns null for rows without any direction marker', () => {
+    expect(dmRowDirection(fakeEl({ classes: ['relative'] }))).toBeNull();
+  });
+});
+
+describe('DM message text extraction', () => {
+  it('extracts text from data-testid="message-text-*" and data-message-text (real X Chat DOM)', () => {
+    const row = fakeEl({
+      classes: ['justify-start'],
+      attrs: { 'data-dm-message-row': '88ded3e5-uuid', 'data-testid': 'message-88ded3e5-uuid' },
+      children: [
+        fakeEl({ classes: ['rounded-chat'], text: 'quoted context should be ignored' }),
+        fakeEl({
+          classes: ['rounded-chat-bubble'],
+          attrs: { 'data-testid': 'message-text-88ded3e5-uuid' },
+          children: [fakeEl({ attrs: { 'data-message-text': '' }, text: 'How old are you?' })],
+        }),
+      ],
+    });
+    expect(dmMessageTextOf(row)).toBe('How old are you?');
+    expect(dmRowCacheKey(row)).toBe('88ded3e5-uuid');
+  });
+
+  it('joins message-text-* nodes with newlines', () => {
+    const row = fakeEl({
+      classes: ['justify-start'],
+      children: [
+        fakeEl({ classes: [`message-text-abc-123`, 'other'], text: '第一段' }),
+        fakeEl({ classes: [`message-text-def-456`], text: 'second part' }),
+      ],
+    });
+    expect(dmMessageTextOf(row)).toBe('第一段\nsecond part');
+  });
+
+  it('falls back to bubble text when no message-text-* node has content', () => {
+    const bubble = fakeEl({ classes: ['rounded-chat-bubble'], text: '气泡兜底文本' });
+    const row = fakeEl({ classes: ['justify-start'], children: [bubble] });
+    expect(dmMessageTextOf(row)).toBe('气泡兜底文本');
+  });
+
+  it('returns null for image/sticker-only rows', () => {
+    const row = fakeEl({ classes: ['justify-start'], children: [fakeEl({ classes: ['media-wrapper'] })] });
+    expect(dmMessageTextOf(row)).toBeNull();
+  });
+});
+
+describe('DM translation cache dedup', () => {
+  it('skips fetching when the same row key is already cached', () => {
+    const cache = new Map<string, string>([['row-1', 'Cached translation']]);
+    expect(shouldFetchTranslation(cache, 'row-1', '再问一次')).toBe(false);
+    expect(shouldFetchTranslation(cache, 'row-2', 'new message')).toBe(true);
+    expect(shouldFetchTranslation(cache, null, 'no key row')).toBe(true);
+  });
+
+  it('never fetches empty or zero-width-only text', () => {
+    expect(isTranslatableIncoming('')).toBe(false);
+    expect(isTranslatableIncoming(null)).toBe(false);
+    expect(isTranslatableIncoming('\u200B\uFEFF ')).toBe(false);
+    expect(isTranslatableIncoming('你好')).toBe(true);
+  });
+
+  it('derives stable cache keys from message-text uuid or overflow button testid', () => {
+    const byText = fakeEl({
+      children: [fakeEl({ classes: [`${DM_MSG_TEXT_CLASS_PREFIX}9f2e-uuid`] })],
+    });
+    expect(dmRowCacheKey(byText)).toBe('9f2e-uuid');
+
+    const byOverflow = fakeEl({
+      children: [
+        fakeEl({ classes: ['message-text-'] }),
+        fakeEl({ attrs: { 'data-testid': 'message-overflow-button-77aa' } }),
+      ],
+    });
+    expect(dmRowCacheKey(byOverflow)).toBe('77aa');
   });
 });

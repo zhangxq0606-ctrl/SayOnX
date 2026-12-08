@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$Version = if ($env:SAYONX_VERSION) { $env:SAYONX_VERSION } else { 'v0.4.0' }
+$Version = if ($env:SAYONX_VERSION) { $env:SAYONX_VERSION } else { 'v0.5.0' }
 $Repo = 'zhangxq0606-ctrl/SayOnX'
 $Asset = 'sayonx-win-x64.zip'
 $ChecksumsName = 'SHA256SUMS.txt'

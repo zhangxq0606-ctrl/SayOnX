@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SayOnX",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Write in Chinese on X, convert to natural idiomatic English in one click with lossless restore.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArEhP0eSenTWVCD9EXePDqmrQ9WzvmtAYdEs1hQ2mpiWQ3mPr5Uy3jdgktIC973u3GFO1Si8viqhtJCVCnTWuTcdo1ClGLGiLH7y9sK06jiGsp76W1vvi2MvFK8u1W537DIC51Yds5WVdG5ymRLWVkpfrX9NiuEuQWpwtv6Tfadi6VvuKorGimjPUfymmkS/eWifgEnYTPIa9JRXwHTGe/qZXaDdnjP6jnrzzdFxKIKXxwzTiFrnblbHvYdubR+4VbsKgkfMWT8u62Z8/5eZinGbBPt6hqau/RR26x68XlVeSbnwP3TiIrzq66GJmz7BQ9/SIGoMOnrHJi6joxl+NQwIDAQAB",
   "icons": {

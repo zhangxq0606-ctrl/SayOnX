@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${SAYONX_VERSION:-v0.4.0}"
+VERSION="${SAYONX_VERSION:-v0.5.0}"
 REPO="zhangxq0606-ctrl/SayOnX"
 ASSET="sayonx-macos-arm64.zip"
 CHECKSUMS_NAME="SHA256SUMS.txt"

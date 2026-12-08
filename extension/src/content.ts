@@ -7,10 +7,13 @@ import {
   stripZeroWidthForWrite,
 } from './shared/prompt';
 import { loadSettings } from './shared/storage';
+import { DM_SEL, XCHAT_HOST_SEL } from './shared/shadow';
+import { ensureShadowStyle, scheduleDmScan } from './dm-reader';
 import type {
   BridgeAckDetail,
   BridgeWriteDetail,
   BridgeWriteMode,
+  SceneKind,
   TranslatePortEvent,
   TranslatePortRequest,
 } from './shared/types';
@@ -22,6 +25,60 @@ const EDITOR_SEL =
 const LEGACY_SEND_SEL = '[data-testid="tweetButton"],[data-testid="tweetButtonInline"]';
 const SUBMIT_LABEL_RE = /^(发帖|发布|全部发帖|回复|回覆|發帖|發佈|全部發帖|post|post all|reply)$/i;
 const REPLY_LABEL_RE = /^(回复|回覆|reply)$/i;
+
+// —— DM（X Chat Shadow DOM）——
+// 发送能力识别：textarea 存在即可（实测发送按钮在 textarea 为空时不在 DOM）。
+const DM_EDITOR_SEL = `${DM_SEL.composerForm} textarea`;
+
+/** 深度收集 open shadow root：document 起递归收集所有 shadowRoot。 */
+function collectShadowRoots(): ShadowRoot[] {
+  const roots: ShadowRoot[] = [];
+  const walk = (el: Element): void => {
+    if (el.shadowRoot) {
+      roots.push(el.shadowRoot);
+    }
+    for (const child of el.children) {
+      walk(child);
+    }
+  };
+  if (document.body) {
+    walk(document.body);
+  }
+  return roots;
+}
+
+/** 深度 querySelectorAll：主文档 + 全部 open shadow root。 */
+function querySelectorAllDeep<T extends Element = Element>(selector: string): T[] {
+  const out: T[] = Array.from(document.querySelectorAll<T>(selector));
+  for (const root of collectShadowRoots()) {
+    for (const el of root.querySelectorAll<T>(selector)) {
+      if (!out.includes(el)) {
+        out.push(el);
+      }
+    }
+  }
+  return out;
+}
+
+/** 深度定位单个元素（主文档 + open shadow root）。 */
+function querySelectorDeep<T extends Element = Element>(selector: string): T | null {
+  const direct = document.querySelector<T>(selector);
+  if (direct) {
+    return direct;
+  }
+  for (const root of collectShadowRoots()) {
+    const el = root.querySelector<T>(selector);
+    if (el) {
+      return el;
+    }
+  }
+  return null;
+}
+
+/** 场景判定：DM composer（shadow root 内）→ dm-compose；其余 → tweet。 */
+function sceneOfEditor(ed: HTMLElement): SceneKind {
+  return Boolean(ed.closest(DM_SEL.composerForm)) ? 'dm-compose' : 'tweet';
+}
 
 interface EditorSession {
   backupKey: string;
@@ -169,6 +226,10 @@ function isTweetEditor(el: HTMLElement): boolean {
     if (el.disabled || el.readOnly || el.closest('[role="search"]')) {
       return false;
     }
+    // 新版 DM composer：shadow root 内 dm-composer-form 下的 textarea，直接放行
+    if (el.closest(DM_SEL.composerForm)) {
+      return true;
+    }
     const form = el.closest('form');
     return Boolean(form && findSubmitButton(form));
   }
@@ -196,10 +257,23 @@ function editorsIn(container: ParentNode): HTMLElement[] {
       candidates.push(el);
     }
   }
+  // DM 新架构：补扫 open shadow root 里的 DM composer textarea
+  if (container === document) {
+    for (const el of querySelectorAllDeep<HTMLElement>(DM_EDITOR_SEL)) {
+      if (!candidates.includes(el) && isTweetEditor(el)) {
+        candidates.push(el);
+      }
+    }
+  }
   return candidates.filter((el) => !candidates.some((other) => other !== el && el.contains(other)));
 }
 
 function composerOf(ed: HTMLElement): HTMLElement | null {
+  // DM 新架构：dm-composer-form 本身就是 composer 容器（无需 legacy 发送按钮）
+  const dmForm = ed.closest<HTMLElement>(DM_SEL.composerForm);
+  if (dmForm) {
+    return dmForm;
+  }
   const form = ed.closest<HTMLElement>('form');
   if (form && findSubmitButton(form)) {
     return form;
@@ -222,6 +296,9 @@ function extractReplyContextInfo(ed: HTMLElement): {
   isOriginalChinese: boolean;
   contextKind: 'reply' | 'quote';
 } {
+  if (sceneOfEditor(ed) === 'dm-compose') {
+    return { context: '', isOriginalChinese: false, contextKind: 'reply' };
+  }
   const sendBtn = sendButtonOf(ed);
   const comp = composerOf(ed);
   if (!sendBtn || !comp) {
@@ -606,7 +683,8 @@ async function startTranslation(ed: HTMLElement, fromRegenerate = false): Promis
 
       const sendBtn = sendButtonOf(ed);
       const weightedLen = estimateXPostLength(finalText);
-      const overBy = !cachedIsPremium && weightedLen > 280 ? weightedLen - 280 : 0;
+      const isDmCompose = sceneOfEditor(ed) === 'dm-compose';
+      const overBy = !cachedIsPremium && !isDmCompose && weightedLen > 280 ? weightedLen - 280 : 0;
       const prefix = msg.notice ? `${msg.notice}；` : '';
       if (overBy > 0) {
         showToast(`${prefix}已填入，当前超出 280 字上限 ${overBy} 字（可点重写或手动精简）`, 'info', 4500);
@@ -661,6 +739,7 @@ async function startTranslation(ed: HTMLElement, fromRegenerate = false): Promis
     isPolish: isPolish || undefined,
     isRegenerate: isRegenerate || undefined,
     previousTranslation: previousTranslation || undefined,
+    scene: sceneOfEditor(ed),
   };
   try {
     port.postMessage(req);
@@ -866,6 +945,23 @@ function mountBarForEditor(ed: HTMLElement): void {
   barOwner.set(bar, ed);
   renderBar(ed, session);
 
+  // DM 新架构：挂在 composer 输入容器上方，独立于 legacy 工具栏推断，并向 shadow root 注入样式
+  const dmForm = ed.closest<HTMLElement>(DM_SEL.composerForm);
+  if (dmForm) {
+    const rootNode = dmForm.getRootNode();
+    if (rootNode instanceof ShadowRoot) {
+      ensureShadowStyle(rootNode);
+    }
+    bar.classList.add('xtr-bar--dm');
+    const inputContainer = dmForm.querySelector<HTMLElement>('[data-testid="dm-composer-input-container"]');
+    if (inputContainer) {
+      inputContainer.parentElement?.insertBefore(bar, inputContainer);
+      return;
+    }
+    dmForm.insertBefore(bar, dmForm.firstElementChild);
+    return;
+  }
+
   if (comp && allEditors.length === 1) {
     const slot = findToolbarInsertion(comp, ed, sendBtn);
     if (slot) {
@@ -910,7 +1006,25 @@ function scanComposers(): void {
   const editors = editorsIn(document);
   for (const ed of editors) {
     mountBarForEditor(ed);
+    const existing = sessions.get(ed);
+    if (
+      existing &&
+      sceneOfEditor(ed) === 'dm-compose' &&
+      existing.state === 'translated' &&
+      !existing.isProgrammaticWrite &&
+      !hasTranslatableText(readEditorText(ed))
+    ) {
+      existing.state = 'idle';
+      existing.originalText = '';
+      existing.translatedText = '';
+      existing.userModifiedTranslated = false;
+      clearBackup(existing.backupKey);
+      renderBar(ed, existing);
+    }
   }
+
+  // DM 接收方向：扫描对方消息挂「译」按钮（内部自带节流与生命周期管理）
+  scheduleDmScan();
 }
 
 let scanTimer: number | null = null;
@@ -926,7 +1040,7 @@ function scheduleScan(): void {
 
 function hasRelevantElementMutation(list: NodeList): boolean {
   for (const node of list) {
-    if (node.nodeType === Node.ELEMENT_NODE && !(node as HTMLElement).closest?.('[data-xtr]')) {
+    if (node.nodeType === Node.ELEMENT_NODE && !(node as HTMLElement).closest?.('[data-xtr], .xtr-dm-btn')) {
       return true;
     }
   }
@@ -936,7 +1050,7 @@ function hasRelevantElementMutation(list: NodeList): boolean {
 const observer = new MutationObserver((mutations) => {
   for (const m of mutations) {
     const target = m.target as HTMLElement | null;
-    if (target && target.closest?.('[data-xtr]')) {
+    if (target && target.closest?.('[data-xtr], .xtr-dm-btn')) {
       continue;
     }
     if (hasRelevantElementMutation(m.addedNodes) || hasRelevantElementMutation(m.removedNodes)) {
@@ -945,6 +1059,32 @@ const observer = new MutationObserver((mutations) => {
     }
   }
 });
+
+/** 观察入口：document.body 常驻；xchatEmbedRoute 出现后补观察其 shadowRoot。 */
+const observedShadowRoots = new WeakSet<ShadowRoot>();
+function observeXchatShadow(): void {
+  const host = document.querySelector(XCHAT_HOST_SEL);
+  const root = host?.shadowRoot;
+  if (root && !observedShadowRoots.has(root)) {
+    observedShadowRoots.add(root);
+    const mo = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        const target = m.target as HTMLElement | null;
+        if (target && target.closest?.('[data-xtr], .xtr-dm-btn')) {
+          continue;
+        }
+        if (hasRelevantElementMutation(m.addedNodes) || hasRelevantElementMutation(m.removedNodes)) {
+          scheduleScan();
+          break;
+        }
+      }
+    });
+    mo.observe(root, { childList: true, subtree: true });
+    scheduleScan();
+  }
+}
+
+setInterval(observeXchatShadow, 1500);
 
 document.addEventListener(
   'submit',
@@ -963,6 +1103,14 @@ document.addEventListener(
   true,
 );
 
+function deepActiveElement(): HTMLElement | null {
+  let active = document.activeElement as HTMLElement | null;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement as HTMLElement | null;
+  }
+  return active;
+}
+
 window.addEventListener(
   'keydown',
   (e) => {
@@ -975,8 +1123,8 @@ window.addEventListener(
     if (e.code !== 'KeyT' && e.code !== 'KeyR') {
       return;
     }
-    const active = document.activeElement as HTMLElement | null;
-    const ed = active?.closest<HTMLElement>(EDITOR_SEL);
+    const active = deepActiveElement();
+    const ed = active?.closest<HTMLElement>(`${EDITOR_SEL}, ${DM_EDITOR_SEL}`);
     if (!ed || !isTweetEditor(ed)) {
       return;
     }

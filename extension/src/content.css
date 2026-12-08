@@ -191,6 +191,61 @@
   transform: translate(-50%, 0);
 }
 
+/* DM read-direction translation popover (mounted on document.body, fixed) */
+.xtr-dm-pop {
+  position: fixed;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(12, 14, 18, 0.97);
+  color: #eef1f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 34px rgba(0, 0, 0, 0.5);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.5;
+  z-index: 2147483647;
+}
+
+.xtr-dm-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8b95a4;
+}
+
+.xtr-dm-pop-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #8b95a4;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.xtr-dm-pop-close:hover {
+  color: #eef1f5;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.xtr-dm-pop-body {
+  word-break: break-word;
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.xtr-dm-pop-body[data-state="loading"] {
+  color: #8b95a4;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xtr-btn,
   .xtr-preview-pop,

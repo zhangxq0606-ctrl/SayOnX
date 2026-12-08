@@ -4,7 +4,7 @@
   <p><strong>Write in Chinese on X, stream idiomatic English in place, and restore anytime.</strong></p>
   <p>
     <a href="https://sayonx.captainxq.me/"><strong>Live demo</strong></a> ·
-    <a href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/latest"><strong>Download for Windows / macOS (v0.4.0)</strong></a>
+    <a href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/latest"><strong>Download for Windows / macOS (v0.5.0)</strong></a>
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>

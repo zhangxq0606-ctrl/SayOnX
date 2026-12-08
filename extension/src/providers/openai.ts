@@ -1,4 +1,5 @@
 import { buildSystemPrompt, buildUserPrompt, cleanModelOutput, stripZeroWidthForWrite } from '../shared/prompt';
+import type { SceneKind } from '../shared/types';
 import { resolveChatCompletionsUrl } from '../shared/storage';
 import type { Settings } from '../shared/types';
 
@@ -85,6 +86,7 @@ export interface StreamOpenAiParams {
   isPolish?: boolean;
   isRegenerate?: boolean;
   previousTranslation?: string;
+  scene?: SceneKind;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
 }
@@ -97,6 +99,7 @@ export async function streamOpenAiTranslation({
   isPolish = false,
   isRegenerate = false,
   previousTranslation,
+  scene = 'tweet',
   signal,
   onDelta,
 }: StreamOpenAiParams): Promise<string> {
@@ -105,7 +108,7 @@ export async function streamOpenAiTranslation({
   }
   const url = resolveChatCompletionsUrl(settings.apiBaseUrl);
   const model = settings.apiModel.trim() || 'deepseek-flash';
-  const system = buildSystemPrompt(settings.isPremium, isPolish, isRegenerate);
+  const system = buildSystemPrompt(settings.isPremium, isPolish, isRegenerate, scene);
   const userPrompt = buildUserPrompt(text, replyContext, contextKind, previousTranslation);
   const temperature = isRegenerate && !isPolish ? 0.8 : 0.55;
 

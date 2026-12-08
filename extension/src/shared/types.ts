@@ -2,6 +2,12 @@ export type BackendMode = 'api' | 'native';
 
 export type NativeProvider = 'codex' | 'antigravity' | 'opencode';
 
+/**
+ * Translation scene marker: timeline post/reply composer, outgoing DM composer,
+ * or incoming DM message being read (read direction translates into Chinese).
+ */
+export type SceneKind = 'tweet' | 'dm-compose' | 'dm-read';
+
 export interface Settings {
   mode: BackendMode;
   apiBaseUrl: string;
@@ -36,6 +42,7 @@ export type TranslatePortRequest =
       isPolish?: boolean;
       isRegenerate?: boolean;
       previousTranslation?: string;
+      scene?: SceneKind;
     }
   | {
       type: 'cancel';

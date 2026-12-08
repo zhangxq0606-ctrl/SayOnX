@@ -112,8 +112,42 @@ function writeNativeTextarea(ta: HTMLTextAreaElement, req: BridgeWriteDetail, cl
   return true;
 }
 
-function pasteFallback(ed: HTMLElement, text: string): boolean {
-  try {
+/** 在 open shadow root 中查找带 data-xtr-ed 的编辑器（DM 新架构在 shadow root 内）。 */
+function queryEdDeep(rid: string): HTMLElement | null {
+  const sel = `[data-xtr-ed="${CSS.escape(rid)}"]`;
+  const walk = (el: Element): HTMLElement | null => {
+    if (el.shadowRoot) {
+      const hit = el.shadowRoot.querySelector<HTMLElement>(sel);
+      if (hit) {
+        return hit;
+      }
+      for (const child of el.shadowRoot.children) {
+        const deep = walk(child);
+        if (deep) {
+          return deep;
+        }
+      }
+    }
+    for (const child of el.children) {
+      const deep = walk(child);
+      if (deep) {
+        return deep;
+      }
+    }
+    return null;
+  };
+  if (document.body) {
+    for (const child of document.body.children) {
+      const found = walk(child);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+function pasteFallback(ed: HTMLElement, text: string): boolean {  try {
     ed.focus();
     document.execCommand('selectAll', false, undefined);
     const dt = new DataTransfer();
@@ -140,7 +174,9 @@ document.addEventListener('xtr:write', (event) => {
     return;
   }
 
-  const ed = document.querySelector<HTMLElement>(`[data-xtr-ed="${CSS.escape(req.rid)}"]`);
+  const ed =
+    document.querySelector<HTMLElement>(`[data-xtr-ed="${CSS.escape(req.rid)}"]`) ??
+    queryEdDeep(req.rid);
   if (ed) {
     ed.removeAttribute('data-xtr-ed');
   }

@@ -1,4 +1,5 @@
 import { buildSystemPrompt, buildUserPrompt, cleanModelOutput, stripZeroWidthForWrite } from '../shared/prompt';
+import type { SceneKind } from '../shared/types';
 import type { CliStatus, NativeModelInfo, NativeProvider, Settings } from '../shared/types';
 import { applyVerifiedStatus, loadVerifiedClis, markCliVerified } from '../shared/verified';
 
@@ -182,6 +183,7 @@ export interface StreamNativeParams {
   isPolish?: boolean;
   isRegenerate?: boolean;
   previousTranslation?: string;
+  scene?: SceneKind;
   signal: AbortSignal;
   onDelta: (chunk: string) => void;
 }
@@ -194,6 +196,7 @@ export function streamNativeTranslation({
   isPolish = false,
   isRegenerate = false,
   previousTranslation,
+  scene = 'tweet',
   signal,
   onDelta,
 }: StreamNativeParams): Promise<string> {
@@ -203,7 +206,7 @@ export function streamNativeTranslation({
 
   const requestId = nextReqId();
   const activePort = ensurePort();
-  const system = buildSystemPrompt(settings.isPremium, isPolish, isRegenerate);
+  const system = buildSystemPrompt(settings.isPremium, isPolish, isRegenerate, scene);
   const prompt = buildUserPrompt(text, replyContext, contextKind, previousTranslation);
 
   return new Promise<string>((resolve, reject) => {

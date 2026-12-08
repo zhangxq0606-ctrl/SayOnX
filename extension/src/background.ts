@@ -116,6 +116,7 @@ chrome.runtime.onConnect.addListener((port) => {
             isPolish: msg.isPolish,
             isRegenerate: msg.isRegenerate,
             previousTranslation: msg.previousTranslation,
+            scene: msg.scene,
             signal: controller.signal,
             onDelta,
           });
@@ -138,6 +139,7 @@ chrome.runtime.onConnect.addListener((port) => {
             isPolish: msg.isPolish,
             isRegenerate: msg.isRegenerate,
             previousTranslation: msg.previousTranslation,
+            scene: msg.scene,
             signal: controller.signal,
             onDelta,
           });
@@ -155,6 +157,7 @@ chrome.runtime.onConnect.addListener((port) => {
           isPolish: msg.isPolish,
           isRegenerate: msg.isRegenerate,
           previousTranslation: msg.previousTranslation,
+          scene: msg.scene,
           signal: controller.signal,
           onDelta,
         });
