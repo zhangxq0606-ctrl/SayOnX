@@ -1060,27 +1060,42 @@ const observer = new MutationObserver((mutations) => {
   }
 });
 
-/** 观察入口：document.body 常驻；xchatEmbedRoute 出现后补观察其 shadowRoot。 */
+/** 观察入口：document.body 常驻；xchatEmbedRoute 出现后补观察其 shadowRoot；灰度变体（无宿主）观察 scroller 所在根。 */
 const observedShadowRoots = new WeakSet<ShadowRoot>();
+let observedFallbackRoot: Document | null = null;
 function observeXchatShadow(): void {
   const host = document.querySelector(XCHAT_HOST_SEL);
-  const root = host?.shadowRoot;
-  if (root && !observedShadowRoots.has(root)) {
-    observedShadowRoots.add(root);
-    const mo = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        const target = m.target as HTMLElement | null;
-        if (target && target.closest?.('[data-xtr], .xtr-dm-btn')) {
-          continue;
+  if (host?.shadowRoot) {
+    const root = host.shadowRoot;
+    if (!observedShadowRoots.has(root)) {
+      observedShadowRoots.add(root);
+      const mo = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          const target = m.target as HTMLElement | null;
+          if (target && target.closest?.('[data-xtr], .xtr-dm-btn')) {
+            continue;
+          }
+          if (hasRelevantElementMutation(m.addedNodes) || hasRelevantElementMutation(m.removedNodes)) {
+            scheduleScan();
+            break;
+          }
         }
-        if (hasRelevantElementMutation(m.addedNodes) || hasRelevantElementMutation(m.removedNodes)) {
-          scheduleScan();
-          break;
-        }
-      }
-    });
-    mo.observe(root, { childList: true, subtree: true });
-    scheduleScan();
+      });
+      mo.observe(root, { childList: true, subtree: true });
+      scheduleScan();
+    }
+    return;
+  }
+
+  // 灰度变体：页面无 xchatEmbedRoute 宿主，DM 消息行在 document 层（或其 open shadow root）。
+  // document.body 常驻 observer 已覆盖 document 层变化；此处仅在 scroller 已出现且尚未
+  // 触发过扫描时补一次（首次进入私信页时 body observer 可能因目标在 shadow root 内而漏报）。
+  if (!observedFallbackRoot) {
+    const scroller = document.querySelector(DM_SEL.messageScroller) ?? querySelectorDeep(DM_SEL.messageScroller);
+    if (scroller) {
+      observedFallbackRoot = document;
+      scheduleScan();
+    }
   }
 }
 

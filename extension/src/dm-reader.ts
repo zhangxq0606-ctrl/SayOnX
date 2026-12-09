@@ -273,10 +273,84 @@ function rowOfMessageText(textEl: Element): HTMLElement | null {
   return null;
 }
 
+/**
+ * 消息扫描上下文定位。
+ *
+ * 两套 X Chat 结构（灰度放量，2026-12-09 实测）：
+ * - 老结构：整个 DM 应用挂在 `[data-testid="xchatEmbedRoute"]` 的 open shadow root 内
+ *   （Windows 实测）；scroller 在该 shadow root 内查找。
+ * - 灰度变体：页面无任何 xchat testid 宿主，DM 直接渲染在文档流附近，但消息区
+ *   仍可能包在一个无标记的 open shadow root 里（Mac 实测，宿主为普通 div）；
+ *   scroller 需深搜（document + 递归 open shadow root），再由 scroller 反查所属根。
+ * 两套结构的消息行标记（data-dm-message-row / justify-start / message-text-*）完全一致。
+ */
+export interface DmScanContext {
+  /** 消息行查询根：老结构为 xchat shadow root，变体为 scroller 所在 shadow root 或 document。 */
+  root: Document | ShadowRoot;
+  scroller: HTMLElement;
+}
+
+function resolveScanContext(): DmScanContext | null {
+  const host = document.querySelector<HTMLElement>(XCHAT_HOST_SEL);
+  const hostRoot = host?.shadowRoot ?? null;
+  if (hostRoot) {
+    const scroller = hostRoot.querySelector<HTMLElement>(DM_SEL.messageScroller);
+    // 老结构：scroller 未就绪时等待下次扫描，不回退（避免误入半渲染状态）
+    return scroller ? { root: hostRoot, scroller } : null;
+  }
+
+  // 灰度变体：深搜 scroller（document 直接命中或任意 open shadow root 内）
+  const scroller = findScrollerDeep();
+  if (!scroller) {
+    return null;
+  }
+  const node = scroller.getRootNode();
+  const root = node instanceof ShadowRoot ? node : document;
+  return { root, scroller };
+}
+
+/** 深搜 dm-message-scroller：主文档优先，再递归所有 open shadow root。 */
+function findScrollerDeep(): HTMLElement | null {
+  const direct = document.querySelector<HTMLElement>(DM_SEL.messageScroller);
+  if (direct) {
+    return direct;
+  }
+  const walk = (el: Element): HTMLElement | null => {
+    if (el.shadowRoot) {
+      const found = el.shadowRoot.querySelector<HTMLElement>(DM_SEL.messageScroller);
+      if (found) {
+        return found;
+      }
+      for (const child of el.shadowRoot.children) {
+        const r = walk(child);
+        if (r) {
+          return r;
+        }
+      }
+    }
+    for (const child of el.children) {
+      const r = walk(child);
+      if (r) {
+        return r;
+      }
+    }
+    return null;
+  };
+  return document.body ? walk(document.body) : null;
+}
+
 /** 收集 shadow root 内所有可翻译的对方消息行。 */
-function collectTheirRows(root: ShadowRoot): HTMLElement[] {
+function collectTheirRows(root: Document | ShadowRoot): HTMLElement[] {
   const rows: HTMLElement[] = [];
-  const rowCandidates = root.querySelectorAll<HTMLElement>(DM_SEL.messageRow);
+  const rowCandidates = Array.from(root.querySelectorAll<HTMLElement>(DM_SEL.messageRow));
+  // 灰度变体下 scroller 所在 shadow root 可能不含全部行（行可能挂在 document 层），两处都收
+  if (root === document) {
+    for (const scrollerRow of document.querySelectorAll<HTMLElement>(DM_SEL.messageRow)) {
+      if (!rowCandidates.includes(scrollerRow)) {
+        rowCandidates.push(scrollerRow);
+      }
+    }
+  }
   if (rowCandidates.length > 0) {
     for (const row of rowCandidates) {
       if (row.hasAttribute(DM_ROW_ANCHOR_ATTR)) {
@@ -305,6 +379,21 @@ function collectTheirRows(root: ShadowRoot): HTMLElement[] {
       continue;
     }
     rows.push(row);
+  }
+  if (root === document) {
+    for (const textEl of document.querySelectorAll(`${DM_SEL.messageTextContainer}, [class*="message-text-"]`)) {
+      const row = rowOfMessageText(textEl);
+      if (!row || row.hasAttribute(DM_ROW_ANCHOR_ATTR) || rows.includes(row)) {
+        continue;
+      }
+      if (dmRowDirection(row as ElementLike) !== 'theirs') {
+        continue;
+      }
+      if (!isTranslatableIncoming(dmMessageTextOf(row as ElementLike))) {
+        continue;
+      }
+      rows.push(row);
+    }
   }
   return rows;
 }
@@ -489,8 +578,23 @@ function openOverlay(row: HTMLElement): void {
   }
 }
 
-function attachRow(row: HTMLElement, hostRoot: ShadowRoot): void {
-  ensureShadowStyle(hostRoot);
+/** 「译」按钮样式注入落点：shadow root 内注入 <style>，document 层复用全局 DM_CSS <style>。 */
+function ensureRootStyle(root: Document | ShadowRoot): void {
+  if (root instanceof ShadowRoot) {
+    ensureShadowStyle(root);
+    return;
+  }
+  let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+  if (!style) {
+    style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = DM_CSS;
+    document.head.appendChild(style);
+  }
+}
+
+function attachRow(row: HTMLElement, hostRoot: Document | ShadowRoot): void {
+  ensureRootStyle(hostRoot);
   row.setAttribute(DM_ROW_ANCHOR_ATTR, '1');
 
   const btn = document.createElement('button');
@@ -633,16 +737,11 @@ export function scanDmRows(): void {
     closeOverlay();
   }
 
-  const host = document.querySelector(XCHAT_HOST_SEL);
-  const root = host?.shadowRoot;
-  if (!root) {
+  const ctx = resolveScanContext();
+  if (!ctx) {
     return;
   }
-
-  const scroller = root.querySelector(DM_SEL.messageScroller);
-  if (!scroller) {
-    return;
-  }
+  const { root, scroller } = ctx;
 
   // 会话切换：scroller 节点被替换时关闭旧浮层
   if (overlayState && !overlayState.row.closest(DM_SEL.messageScroller)) {
@@ -693,8 +792,7 @@ export function scanDmRows(): void {
   }
 }
 
-let scanTimer: number | null = null;
-function scheduleScanDmRows(): void {
+let scanTimer: number | null = null;function scheduleScanDmRows(): void {
   if (scanTimer !== null) {
     return;
   }
