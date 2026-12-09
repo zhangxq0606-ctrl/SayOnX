@@ -1,5 +1,5 @@
 const RELEASE = {
-  version: 'v0.5.0',
+  version: 'v0.5.1',
   repo: 'zhangxq0606-ctrl/SayOnX',
   winFile: 'sayonx-win-x64.zip',
   macFile: 'sayonx-macos-arm64.zip',

@@ -6,7 +6,7 @@
   <p>在桌面端 X（Twitter）发帖与回复框内直接用中文写草稿，一键转为地道英文，不满意随时无损还原。</p>
   <p>
     <a href="https://sayonx.captainxq.me/"><strong>在线交互演示</strong></a> ·
-    <a href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/latest"><strong>下载 Windows / macOS 版 v0.5.0</strong></a>
+    <a href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/latest"><strong>下载 Windows / macOS 版 v0.5.1</strong></a>
   </p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
