@@ -26,6 +26,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css?h=cdc0dbad" />
+  <script defer src="https://dash.captainxq.me/p.js" data-site="sayonx"></script>
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -274,7 +275,7 @@
               <p class="release-sub" id="dockPlatformTip">支持 Chrome / Edge · 自动复用本机 CLI 额度。</p>
             </div>
             <div class="release-dock-actions">
-              <button type="button" class="btn-download copy-cmd-btn" id="copyCmdBtn">复制 Win 一键命令</button>
+              <button type="button" class="btn-download copy-cmd-btn" id="copyCmdBtn" data-ev="copy_install_cmd">复制 Win 一键命令</button>
             </div>
           </div>
           <div class="release-quick-cli">
@@ -283,10 +284,10 @@
           </div>
           <div class="release-fallback">
             <span>手动包：</span>
-            <a id="dockPrimaryDl" href="/dl/v0.5.1/sayonx-win-x64.zip" download="sayonx-win-x64.zip">Windows zip</a>
-            <a id="dockAltDl" href="/dl/v0.5.1/sayonx-macos-arm64.zip" download="sayonx-macos-arm64.zip">macOS M zip</a>
-            <a id="dockMirrorLink" href="https://ghfast.top/https://github.com/zhangxq0606-ctrl/SayOnX/releases/download/v0.5.1/sayonx-win-x64.zip" target="_blank" rel="noopener noreferrer">国内镜像</a>
-            <a id="dockGithubLink" href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/download/v0.5.1/sayonx-win-x64.zip" target="_blank" rel="noopener noreferrer">GitHub 原链</a>
+            <a id="dockPrimaryDl" href="/dl/v0.5.1/sayonx-win-x64.zip" download="sayonx-win-x64.zip" data-ev="dl_footer_zip">Windows zip</a>
+            <a id="dockAltDl" href="/dl/v0.5.1/sayonx-macos-arm64.zip" download="sayonx-macos-arm64.zip" data-ev="dl_footer_zip">macOS M zip</a>
+            <a id="dockMirrorLink" href="https://ghfast.top/https://github.com/zhangxq0606-ctrl/SayOnX/releases/download/v0.5.1/sayonx-win-x64.zip" target="_blank" rel="noopener noreferrer" data-ev="dl_footer_zip">国内镜像</a>
+            <a id="dockGithubLink" href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/download/v0.5.1/sayonx-win-x64.zip" target="_blank" rel="noopener noreferrer" data-ev="dl_github">GitHub 原链</a>
             <a id="dockShaLink" href="/dl/v0.5.1/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256</a>
           </div>
         </div>
