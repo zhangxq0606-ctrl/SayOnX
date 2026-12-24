@@ -2,6 +2,7 @@
   <img src="extension/assets/icon.svg" alt="SayOnX Logo" width="84" height="84" />
   <h1>SayOnX</h1>
   <p><strong>Write in Chinese on X, stream idiomatic English in place, and restore anytime.</strong></p>
+  <p>English | <a href="README.md">中文</a></p>
   <p>
     <a href="https://sayonx.captainxq.me/"><strong>Live demo</strong></a> ·
     <a href="https://github.com/zhangxq0606-ctrl/SayOnX/releases/latest"><strong>Download for Windows / macOS (v0.5.1)</strong></a>

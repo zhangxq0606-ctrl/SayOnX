@@ -5,10 +5,6 @@ native-host/target/
 .tmp/
 .local/
 .wrangler/
-AGENTS.md
-PROJECT.md
-PROGRESS.md
-goals/
 .env
 .env.*
 *.log

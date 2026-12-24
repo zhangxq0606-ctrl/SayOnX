@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   preflight:
@@ -34,14 +34,18 @@ jobs:
       - name: Resolve release tag
         id: resolve
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
             if [ -z "$TAG" ]; then
               TAG="v$(node -p "require('./extension/package.json').version")"
             fi
           else
-            TAG="${GITHUB_REF_NAME}"
+            TAG="$REF_NAME"
           fi
           echo "Resolved tag: $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -118,6 +122,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
+    permissions:
+      contents: write
     needs:
       - preflight
       - package
@@ -154,8 +160,8 @@ jobs:
               `X（Twitter）中文写作转地道英文桌面浏览器助手（Chrome / Edge），支持本机 CLI 额度（Codex / Antigravity / OpenCode）与 OpenAI 兼容 API Key 直连。`,
               ``,
               `### 下载包说明`,
-              `- \`sayonx-win-x64.zip\`：Windows 10 / 11 (x64) 完整包（含 \`extension/\` 扩展与 \`native-host/\` 宿主，双击 \`native-host\\scripts\\install-win.bat\` 一键注册）。`,
-              `- \`sayonx-macos-arm64.zip\`：macOS Apple Silicon (M 系列) 完整包（含 \`extension/\` 扩展与 \`native-host/\` 宿主，运行 \`bash native-host/scripts/install-mac.sh\` 一键注册）。`,
+              `- \`sayonx-win-x64.zip\`：Windows 10 / 11 (x64) 完整包（含 \`extension/\` 扩展与 \`native-host/\` 宿主，双击 \`native-host\\install-win.bat\` 一键注册）。`,
+              `- \`sayonx-macos-arm64.zip\`：macOS Apple Silicon (M 系列) 完整包（含 \`extension/\` 扩展与 \`native-host/\` 宿主，运行 \`bash native-host/install-mac.sh\` 一键注册）。`,
               `- \`SHA256SUMS.txt\`：压缩包 SHA-256 校验值。`,
               ``,
               `### 首次运行提示`,
@@ -166,7 +172,11 @@ jobs:
             fs.writeFileSync("release-notes.md", notes, "utf8");
           '
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if is_draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null); then
+            if [ "$is_draft" != "true" ]; then
+              echo "Refusing to overwrite already published release $TAG (isDraft=$is_draft)" >&2
+              exit 1
+            fi
             gh release upload "$TAG" \
               release-assets/sayonx-win-x64.zip \
               release-assets/sayonx-macos-arm64.zip \
